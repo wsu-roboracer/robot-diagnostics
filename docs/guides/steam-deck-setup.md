@@ -6,7 +6,7 @@ This guide is for **whoever sets up a Deck**. Driving itself, arming and the saf
 
 ## What you end up with
 
-- A Steam shortcut. Launching it finds the car that is on (192.168.1.201 to .212), and opens its dashboard in Firefox, full screen, with no tabs or address bar.
+- A Steam shortcut. Launching it finds the car that is on (192.168.1.201 to .214), and opens its dashboard in Firefox, full screen, with no tabs or address bar.
 - **Left stick** up/down: speed. **Right stick** left/right: steering. **B**: disarm. Centre both sticks and the car stops.
 - **L1**, held, drives with the sticks too (the way the car's own controller does), and **R1**, held, starts an autonomous run when **Hold R1 to run** is on in the Drive tab.
 - The dashboard's **Controller tab** has a **Steam Deck (this browser)** view that draws the Deck live, so you can check every button and **Map buttons** if one is wrong.
@@ -64,7 +64,7 @@ Firefox only offers the gamepad to pages loaded over `https` or `localhost`. The
 3. Search for `dom.securecontext.allowlist`. If it does not exist, add it as a **String** with the **+** button.
 4. Set it to every car's address, comma-separated, no spaces:
    ```
-   192.168.1.201,192.168.1.202,192.168.1.203,192.168.1.204,192.168.1.205,192.168.1.206,192.168.1.207,192.168.1.208,192.168.1.209,192.168.1.210,192.168.1.211,192.168.1.212
+   192.168.1.201,192.168.1.202,192.168.1.203,192.168.1.204,192.168.1.205,192.168.1.206,192.168.1.207,192.168.1.208,192.168.1.209,192.168.1.210,192.168.1.211,192.168.1.212,192.168.1.213,192.168.1.214
    ```
 5. While you are in `about:config`, also set `dom.allow_scripts_to_close_windows` to `true` (a boolean; toggle it if it exists, or add it). This lets the dashboard's **Close** button quit Firefox. Without it the button does nothing.
 6. Close Firefox.
