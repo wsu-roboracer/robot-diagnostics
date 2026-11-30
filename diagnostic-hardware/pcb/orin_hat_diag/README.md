@@ -98,9 +98,10 @@ J2 is a 1×4 header for a **0.91" 128×32 SSD1306 I2C OLED module** (about 38 ×
 ## Orin setup (once)
 
 1. `sudo /opt/nvidia/jetson-io/jetson-io.py`: enable **SPI1** (pins 19/21/23/24/26), then reboot. After the reboot, `/dev/spidev0.0` should exist.
+   On JetPack 6 the `spidev` driver isn't loaded at boot: run `sudo modprobe spidev` and `echo spidev | sudo tee /etc/modules-load.d/spidev.conf` if `/dev/spidev0.0` is missing.
 2. `sudo apt install python3-spidev`
 3. For the buttons: `sudo usermod -aG gpio $USER`, then log out and back in. `Jetson.GPIO` is preinstalled on JetPack.
-4. `python3 prototype/hat_leds.py --demo`
+4. `python3 prototype/hat_bringup.py env`, then work through its other steps (`buttons`, `first`, `walk`, `colours`, `oled`) before `python3 prototype/hat_leds.py --demo`.
 
 ## Power budget
 
