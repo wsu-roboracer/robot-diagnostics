@@ -269,6 +269,18 @@ Tested on robot 6, 2026-12-02:
 | Matrix | Correct after mirroring left/right; a red dot at 0.4 m was real (chairs) |
 | Buttons SW1-SW6 | **Each works once per boot, then sticks LOW.** Board side, see below |
 
+**Multimeter tests on the buttons:**
+
+| Test | Reading on the button's header pin | Should be |
+|---|---|---|
+| Board as built | 0.9 V on each of the six button pins | 3.3 V when not pressed |
+| Resistor added between pin 15 (SW2) and pin 17 (3.3 V), not pressed | 3.3 V | 3.3 V |
+| Same resistor, SW2 pressed | 1.8 V | Close to 0 V |
+
+The added resistor was 1 kΩ.
+
+0.9 V is too low for the Orin to read as HIGH, which is why the buttons show stuck LOW. The added resistor acts as a pull-up and brings SW2's idle level back to 3.3 V, so the fault is in the board's button circuit: its own pull-up is not holding the pin up. It is not a full fix: 1.8 V when pressed may be too high for the Orin to read as LOW. That reading is about what to expect, because a 1 kΩ pull-up and the board's 1 kΩ series resistor split the 3.3 V roughly in half; a 10 kΩ pull-up, as designed, should give about 0.3 V. Only pin 15 was tested with the resistor.
+
 ### Buttons: each works once, then sticks LOW (board fault)
 
 What was measured on robot 6, 2026-12-02:
