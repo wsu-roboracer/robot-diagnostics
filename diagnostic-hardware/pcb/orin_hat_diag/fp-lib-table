@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "orin_hat_diag")(type "KiCad")(uri "${KIPRJMOD}/orin_hat_diag.pretty")(options "")(descr "Project footprints"))
+)
