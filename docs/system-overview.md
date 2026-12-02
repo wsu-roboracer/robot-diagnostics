@@ -481,6 +481,8 @@ cars get them.
 
 #### Copying the files to a robot
 
+> **Updating cars that already run the dashboard?** Use [Updating the dashboard on the cars](guides/updating-cars.md) instead. The cars' `dashboard.html` and `js/checks.js` have their own edits (speed defaults, wording), and the commands below copy over them. This section is for setting up a car from nothing.
+
 `rsync` copies files from your laptop to the robot over SSH, the same connection
 `ssh` uses, so it needs nothing extra on the robot. Unlike a plain copy (`scp`),
 it compares each file with the robot's copy and only sends the ones that changed,
