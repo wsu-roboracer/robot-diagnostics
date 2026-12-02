@@ -1,0 +1,22 @@
+# Diagnostics HAT: status LEDs, obstacle matrix and the Wi-Fi address on the OLED for
+# 5 minutes after each bringup starts, then everything off. See hat_run.py.
+#
+# Install on a car with the HAT (no sudo; copy, don't `systemctl --user link`, since
+# `disable` deletes a linked unit):
+#   mkdir -p ~/.config/systemd/user && cp hat-run.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now hat-run
+#   loginctl enable-linger            # once, so it runs without anyone logged in
+# Log: journalctl --user-unit hat-run -f      Off: systemctl --user disable --now hat-run
+#
+# Expects the prototype in ~/diag and ROS_DOMAIN_ID = 200 + the number in the f1-wsu-N login.
+
+[Unit]
+Description=Diagnostics HAT for 5 minutes after each bringup
+
+[Service]
+ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash; source %h/f1tenth_ws/install/setup.bash; export ROS_DOMAIN_ID=$$((200 + $${USER##*-})); cd %h/diag; exec python3 -u hat_run.py --minutes 5'
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
