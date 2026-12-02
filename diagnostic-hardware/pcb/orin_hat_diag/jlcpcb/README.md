@@ -1,4 +1,4 @@
-# JLCPCB order files: Orin diagnostics HAT rev 0.1
+# JLCPCB order files: Orin diagnostics HAT rev 0.3
 
 These files are generated from the KiCad project in the folder above. **If you change the board, regenerate them**; don't edit these by hand.
 
@@ -20,7 +20,7 @@ If you regenerate the CPL from KiCad, re-apply these rotations. If you change an
 
 ## PCB settings
 
-- 2 layers, 1.6 mm, 1 oz copper. The board size (86 × 116 mm) is read from the gerbers.
+- 2 layers, 1.6 mm, 1 oz copper. The board size (86 × 102 mm) is read from the gerbers.
 - Lead-free HASL or ENIG, any colour.
 - Everything else can stay at the defaults.
 
@@ -39,10 +39,10 @@ If you regenerate the CPL from KiCad, re-apply these rotations. If you change an
 | Part | LCSC | Qty | Notes |
 |---|---|---|---|
 | 100 nF 0603 | C14663 | 81 | Basic part |
-| 10 kΩ 0603 | C25804 | 6 | Basic part |
-| 1 kΩ 0603 | C21190 | 6 | Basic part |
+| 1 kΩ 0603 | C21190 | 6 | Basic part. Button pull-ups R1, R5–R9 |
+| 220 Ω 0603 | C22962 | 6 | Basic part. Button series resistors R2, R10–R14 |
 | 33 Ω 0603 | C23140 | 1 | Basic part |
-| Tactile switch, SMD, 5.1 × 5.1 × 1.5 mm (XKB TS-1187A-B-A-B) | C318884 | 6 | Basic part. SW1–SW6 |
+| Tactile switch, SMD, 6 × 6 × 7 mm (XKB TS-1102S-C-G-B) | C381044 | 6 | Extended part. SW1–SW6 |
 | 100 kΩ 0603 | C25803 | 1 | Basic part |
 | WS2812B 5050 (XINGLIGHT XL-5050RGBC-WS2812B) | C2843785 | 10 | Extended part. Replaces Worldsemi C114586, which went to pre-order. Same WS2812B pinout: check it against the footprint in the placement preview |
 | WS2812B-2020 (XINGLIGHT XL-2020RGBC-WS2812B) | C5349955 | 64 | Extended part, **Standard PCBA only**, MSL 5a (JLCPCB bakes it). Replaces Worldsemi C965555, which JLCPCB has none of. Its datasheet contradicts itself: the outline drawing (page 13) gives 1 DO at the dot corner, 2 GND, 3 DI, 4 VDD, matching the footprint, but the pin table below it lists the 5050 order (1 VDD, 2 DOU, 3 GND, 4 DIN). The drawing is right; see the check below |
