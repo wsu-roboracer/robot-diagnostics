@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Show the Orin's IP addresses on the diagnostics HAT's OLED when a button is pressed.
+"""Show the car's Wi-Fi address (e.g. 192.168.1.206) on the diagnostics HAT's OLED, large.
 
 Display: 0.91" 128x32 SSD1306 OLED module on the HAT's J2 header, I2C7 = header pins
-3 (SDA) / 5 (SCL) = /dev/i2c-7, address 0x3C. Four lines of about 21 characters.
+3 (SDA) / 5 (SCL) = /dev/i2c-7, address 0x3C. The address is drawn in the largest font
+that fits the 128 px width (17 px for a 13-character address).
 
 Setup on the Orin (once):
     sudo apt install python3-pil
@@ -11,15 +12,16 @@ Setup on the Orin (once):
     i2cdetect -y -r 7                          # the module should show up at 3c
 
     python3 hat_display.py --self-test         # no hardware needed
-    python3 hat_display.py --show-ip           # show the addresses once (10 s)
-    python3 hat_display.py --watch             # press SW2 to show them (Ctrl-C to stop)
+    python3 hat_display.py --show-ip           # show the address once (10 s)
+    python3 hat_display.py --show-ip --seconds 0   # keep it on until Ctrl-C
+    python3 hat_display.py --watch             # press SW2 to show it (Ctrl-C to stop)
 
 The screen blanks again after SHOW_SECONDS so the OLED doesn't burn in. If the text comes out
 upside down (it depends on which way the module's pins face), add --rotate 2.
 """
 
 import argparse
-import socket
+import signal
 import subprocess
 import sys
 import time
@@ -28,7 +30,8 @@ from hat_leds import BUTTON_PINS
 
 I2C_PORT, I2C_ADDRESS = 7, 0x3C
 WIDTH, HEIGHT = 128, 32
-LINES, COLS = 4, 21                       # luma's default font is 6x8 px
+FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf"   # ships with Ubuntu
+TRACKING = -1                             # px between characters: -1 gets 19 px text instead of 17
 SHOW_SECONDS = 10
 IP_BUTTON = 2                             # SW2, header pin 15
 
@@ -56,15 +59,32 @@ def ip_addresses():
     return parse_ip_addr(text)
 
 
-def ip_lines(hostname, addrs):
-    """Fit the hostname and up to three interfaces into the screen's 4 x 21 characters."""
-    lines = [hostname[:COLS]]
-    if not addrs:
-        lines.append("no IPv4 address")
-    for name, addr in addrs[:LINES - 1]:
-        room = COLS - len(addr) - 1
-        lines.append(("%-*s %s" % (room, name[:room], addr)) if room > 0 else addr[:COLS])
-    return lines
+def wifi_address(addrs):
+    """The address people type into a browser: the Wi-Fi (wl*) one, else the first one."""
+    for name, addr in addrs:
+        if name.startswith("wl"):
+            return addr
+    return addrs[0][1] if addrs else "no address"
+
+
+def text_width(font, text):
+    return sum(font.getlength(c) for c in text) + TRACKING * (len(text) - 1)
+
+
+def fit_font(text, width=WIDTH, height=HEIGHT):
+    """Largest FONT size whose `text` fits the screen; luma's small default if FONT is missing."""
+    from PIL import ImageFont
+    try:
+        best = None
+        for size in range(8, height + 1):
+            font = ImageFont.truetype(FONT, size)
+            top, bottom = font.getbbox(text)[1::2]
+            if text_width(font, text) > width or bottom - top > height:
+                break
+            best = font
+        return best or ImageFont.load_default()
+    except OSError:
+        return ImageFont.load_default()
 
 
 class HatDisplay:
@@ -74,20 +94,31 @@ class HatDisplay:
         self.device = ssd1306(i2c(port=port, address=address), width=WIDTH, height=HEIGHT, rotate=rotate)
         self.device.clear()
 
-    def show_lines(self, lines):
+    def show_big(self, text):
+        """One line, as large as fits, centred."""
         from luma.core.render import canvas
+        font = fit_font(text)
+        top, bottom = font.getbbox(text)[1::2]
+        x = (WIDTH - text_width(font, text)) / 2
+        y = (HEIGHT - (bottom - top)) // 2 - top
         with canvas(self.device) as draw:
-            for i, line in enumerate(lines[:LINES]):
-                draw.text((0, i * 8), line, fill="white")
+            for c in text:                # one at a time so TRACKING applies
+                draw.text((x, y), c, font=font, fill="white")
+                x += font.getlength(c) + TRACKING
 
     def clear(self):
         self.device.clear()
 
 
 def show_ip(display, seconds=SHOW_SECONDS):
-    display.show_lines(ip_lines(socket.gethostname(), ip_addresses()))
-    time.sleep(seconds)
-    display.clear()
+    """Show the address for `seconds`; 0 = until stopped (re-read every 10 s in case it changes)."""
+    end = time.time() + seconds
+    try:
+        while seconds == 0 or time.time() < end:
+            display.show_big(wifi_address(ip_addresses()))
+            time.sleep(10 if seconds == 0 else min(10, max(0, end - time.time())))
+    finally:
+        display.clear()
 
 
 def watch(display, button=IP_BUTTON):
@@ -117,12 +148,10 @@ def self_test():
               "5: eth0    inet 10.0.0.5/24 brd 10.0.0.255 scope global eth0\n")
     addrs = parse_ip_addr(sample)
     assert addrs == [("wlan0", "192.168.1.42"), ("eth0", "10.0.0.5")], addrs
-    lines = ip_lines("roboracer-orin", addrs)
-    assert lines[0] == "roboracer-orin" and lines[1].startswith("wlan0") and lines[1].endswith("192.168.1.42")
-    assert all(len(line) <= COLS for line in lines), lines
-    long = ip_lines("x" * 40, [("enP8p1s0-very-long", "255.255.255.255")] * 5)
-    assert len(long) == LINES and all(len(line) <= COLS for line in long), long
-    assert ip_lines("orin", []) == ["orin", "no IPv4 address"]
+    assert wifi_address(addrs) == "192.168.1.42"
+    assert wifi_address([("enP8p1s0", "192.168.0.15"), ("wlP1p1s0", "192.168.1.206")]) == "192.168.1.206"
+    assert wifi_address([("eth0", "10.0.0.5")]) == "10.0.0.5"
+    assert wifi_address([]) == "no address"
     assert BUTTON_PINS[IP_BUTTON] == 15
     print("display self-test passed")
 
@@ -131,8 +160,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--self-test", action="store_true")
-    mode.add_argument("--show-ip", action="store_true", help="show the IP addresses once")
+    mode.add_argument("--show-ip", action="store_true", help="show the address once")
     mode.add_argument("--watch", action="store_true", help="show the IP addresses when the button is pressed")
+    ap.add_argument("--seconds", type=float, default=SHOW_SECONDS, help="--show-ip time, 0 = until stopped")
     ap.add_argument("--button", type=int, default=IP_BUTTON, choices=sorted(BUTTON_PINS))
     ap.add_argument("--port", type=int, default=I2C_PORT, help="I2C bus (default 7 = header pins 3/5)")
     ap.add_argument("--address", type=lambda v: int(v, 0), default=I2C_ADDRESS)
@@ -141,9 +171,12 @@ def main():
     if args.self_test:
         self_test()
         return 0
+    # kill / closed terminal / dropped ssh: exit through the finally blocks so the screen blanks
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(0))
     display = HatDisplay(args.port, args.address, args.rotate)
     if args.show_ip:
-        show_ip(display)
+        show_ip(display, args.seconds)
     else:
         watch(display, args.button)
     return 0

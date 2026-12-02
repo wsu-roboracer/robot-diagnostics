@@ -30,6 +30,7 @@ from hat_leds import HatLeds, MATRIX_COLS, MATRIX_ROWS, OFF
 LIDAR_NEAR = 0.5             # m - red, matches prototype/js/metrics.js
 LIDAR_CLOSE = 1.0            # m - amber
 GRID_MAX_RANGE = 4.0         # m - beyond this, a column shows nothing lit
+MIRROR_COLS = True           # as fitted on robot 6, col 0 is on the car's RIGHT; False if a board reads mirrored
 
 FOV_RAD = 3.141592653589793  # 180 degrees, front hemisphere only - see module docstring
 COL_RED, COL_AMBER, COL_GREEN = (255, 0, 0), (255, 160, 0), (0, 255, 0)
@@ -88,14 +89,15 @@ def scan_to_grid(ranges, angle_min, angle_increment, range_min, range_max):
 def show_grid(leds, grid):
     for row in range(MATRIX_ROWS):
         for col in range(MATRIX_COLS):
-            leds.set_matrix(row, col, grid[row][col])
+            led_col = MATRIX_COLS - 1 - col if MIRROR_COLS else col
+            leds.set_matrix(row, led_col, grid[row][col])
     leds.show()
 
 
 class ObstacleMatrixNode(Node):
-    def __init__(self):
+    def __init__(self, leds=None):
         super().__init__("hat_obstacle_matrix")
-        self.leds = HatLeds()
+        self.leds = leds or HatLeds()     # pass hat_run.py's shared HatLeds, or own one
         self.create_subscription(LaserScan, "/scan", self.on_scan, 10)
 
     def on_scan(self, msg):
