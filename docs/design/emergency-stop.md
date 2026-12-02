@@ -90,6 +90,31 @@ stopping:
   `SIGCONT` to the frozen node, stops the zero-speed hold, and reports `system: E-stop` =
   OK. The banner then disappears from every dashboard.
 
+The confirmation is the page's own dialog (`askConfirm()` in `js/helpers.js`), not the
+browser's `confirm()`, so it looks the same on the Steam Deck and in a browser. In the Drive tab
+and full screen, a large banner over the picture carries its own **Allow driving again** button,
+so nobody has to leave full screen (students drove on without noticing the stop was on).
+
+> **Since 2026-11-04 the stop locks the mux** (a `locks:` entry in `mux.yaml`) instead of
+> freezing `ackermann_to_vesc_node`; the freeze is only the fallback for a car without the lock.
+> The current mechanism is in [system-overview.md](../system-overview.md#emergency-stop).
+
+### Driving out of an automatic stop (L2)
+
+Two things turn the emergency stop on by themselves: the **obstacle stop** (something ahead of
+autonomous code driving forward) and a **lost controller** (it disconnected while something drove
+through `/drive`; R1 is the autonomous deadman, so without this a student node would keep
+driving). Students testing self-driving code trip these a lot, so they can be driven out of:
+
+- The controller's top speed drops to **0.8 m/s** the moment one trips.
+- **Hold L2** (pressed after the stop) and the lock lifts: drive any direction at up to 0.8 m/s,
+  with L1 on the controller, or with the Steam Deck's sticks (the page stays armed).
+- **Let go of L2 and the deadmen** and the stop ends. Full speed comes back only then, with a
+  warning on the banner; the Steam Deck keeps the cap until its sticks centre once.
+- A source holding L2 that goes quiet (Wi-Fi, page closed) locks it again; it never ends the
+  stop. Faster than 0.8 m/s through the mux locks it again too.
+- **A stop someone pressed is never lifted this way.** Only the page releases it.
+
 ---
 
 ## Fail-safe behaviour
@@ -136,8 +161,8 @@ This is also step 6 of the first-drive checklist in
 
 | File | What it does |
 |---|---|
-| [`prototype/js/estop.js`](../../prototype/js/estop.js) | The button and banner. Calls `emergency_stop` / `emergency_release` and reads `system: E-stop` from `/diagnostics` |
-| [`prototype/system_diagnostics.py`](../../prototype/system_diagnostics.py) | The robot side: `emergency_stop`, `emergency_release`, the 50 Hz `estop_hold`, `estop_status`, `parse_pgrep` |
+| [`prototype/js/estop.js`](../../prototype/js/estop.js) | The button and banners (also over the driving view). Calls `emergency_stop` / `emergency_release`, reads `system: E-stop` from `/diagnostics`, sends the page's L2 on `/estop_override` |
+| [`prototype/system_diagnostics.py`](../../prototype/system_diagnostics.py) | The robot side: `emergency_stop`, `emergency_release`, the 50 Hz `estop_hold`, `estop_status`, `parse_pgrep`; L2: `override_step`, `override_phase`, `override_check`; lost controller: `controller_lost_verdict` |
 | [`prototype/dashboard.html`](../../prototype/dashboard.html) | The `estopBtn` button in the top bar and the `estopBar` banner |
 | [`prototype/js/drive.js`](../../prototype/js/drive.js) | Disarms the web controller and refuses to arm while E-STOP is on, and shows it in *Who's driving* |
 | [`prototype/css/topbar.css`](../../prototype/css/topbar.css) | Styling: section 2, "Emergency stop button and banner", including keeping the button visible on phones |

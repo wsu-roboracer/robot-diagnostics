@@ -286,6 +286,11 @@ that node sometimes came back deaf, publishing nothing, so the car could not
 drive at all until bringup restarted. A car whose `mux.yaml` has no lock still
 gets the freeze, as a fallback.
 
+The automatic stops (obstacle, lost controller) can be driven out of with L2 at
+0.8 m/s, because the people who trip them are testing autonomous code and need
+to back the car off what it hit without walking to a laptop; a stop someone
+pressed on purpose still needs the page.
+
 ### It starts with bringup, inside f1tenth_system
 
 Picked over: a separate repo or package that each car installs by hand.
@@ -1046,6 +1051,10 @@ status tag (`LIVE · 30 fps`), and the Camera row in Subsystems. The page finds 
 camera on port 8082 of the robot rosbridge is connected to, and retries every 3
 to 15 seconds while the robot is up and the picture is not. Typing an address
 under "Change camera address" switches that off until "Use automatic" is pressed.
+**Rotate** (next to Take Picture) turns the picture 90 degrees a press, for a
+camera mounted sideways or upside down (robot 14's); it is remembered per car in
+that browser, and Take Picture and Record save it turned (`applyCameraRotation()`
+in `js/camera.js`).
 
 **To change.**
 
@@ -1415,16 +1424,60 @@ locks:
     priority: 255
 ```
 
-**What is sent.** Report `system: E-stop`: level 2 while on, with keys `since` and
-`action` (what the robot did, such as "locked the mux (/emergency_stop)") and
-`method` (`mux lock` or `SIGSTOP`).
+**Driving out of an automatic stop (L2).** The obstacle stop and a lost
+controller (below) turn the emergency stop on by themselves, mostly while someone
+tests autonomous code. Those two can be driven out of without the page:
 
-**On the page.** The red Emergency stop banner, on every open page, from that
-report.
+- As soon as one trips, the controller's top speed (joy_teleop's scale) drops to
+  **0.8 m/s** (`OVERRIDE_MAX_SPEED`).
+- **Hold L2** and the lock lifts: drive any direction (L1 and the sticks, or the
+  page's own driving) at up to 0.8 m/s. L2 counts only once it has been seen let
+  go after the stop, so holding it while driving in does nothing, and a
+  controller that reconnects with L2 down has to let go first.
+- **Let go of L2, L1 and R1** and the emergency stop ends, as if **Allow driving
+  again** had been pressed. The controller's own top speed comes back only then,
+  so letting go of L2 while still driving keeps the 0.8 cap until L1 is let go
+  too. The obstacle stop stays on. While L2 alone is held, the node sends zero
+  speed on `/teleop` itself (`needs_teleop_zero()`): `joy_teleop` only sends its
+  own zero while no button at all is pressed, so letting go of L1 with L2 down
+  used to let the car coast (1.05 s to stop against 0.43 s, robot 14).
+- The Steam Deck (or a pad on a laptop) uses its own L2: the page sends it on
+  `/estop_override` (`std_msgs/Bool`, 10 Hz) while an automatic stop is on. If
+  the source holding L2 goes quiet for 1 s (Wi-Fi, page closed, controller off),
+  the stop locks again instead of ending, and L2 has to be pressed again. The
+  page stays armed through an automatic stop (an autonomous run ends), drives at
+  0.8 m/s while L2 is held, and keeps that cap after the stop ends until the
+  sticks or keys come back to centre once.
+- As a backstop, anything faster than 0.8 m/s on `/ackermann_cmd` (autonomous
+  code still pushing harder) locks it again until L2 is let go and pressed again.
+- **A stop someone pressed on a page is never lifted this way.** Only **Allow
+  driving again** ends it.
 
-**To change.** `emergency_stop()`, `emergency_release()` and `estop_hold()` in
-`system_diagnostics.py`; `ESTOP_HZ = 50.0` for the hold rate; the page side is
-`js/estop.js`.
+**Controller lost.** If the controller disconnects (`/joy` silent for 0.5 s)
+while something drives the car through `/drive`, the emergency stop turns on
+(kind `controller`). With a controller connected, R1 is the autonomous deadman,
+and without this the mux would pass a student node's `/drive` straight through
+once the controller's zeros stopped. Driving by hand needs no help: the car
+already stops when `/teleop` goes quiet.
+
+**What is sent.** Report `system: E-stop`: level 2 while on, with keys `since`,
+`action` (what the robot did, such as "locked the mux (/emergency_stop)"),
+`kind` (`manual`, `obstacle` or `controller`), `override` (`on`, how to drive
+out, or why not), `override note`, `override max m/s`, `controller m/s after`
+(the top speed it goes back to) and `method` (`mux lock` or `SIGSTOP`).
+
+**On the page.** The red Emergency stop banner under the top bar, on every open
+page, from that report; in the Drive tab and full screen a large banner over the
+picture, with **Allow driving again** in it, that shrinks to a strip while L2 is
+held and warns that the controller goes back to full speed. **Allow driving
+again** asks first in the page's own dialog (`askConfirm()` in `js/helpers.js`).
+
+**To change.** `emergency_stop()`, `emergency_release()`, `release_estop()` and
+`estop_hold()` in `system_diagnostics.py`; `ESTOP_HZ = 50.0` for the hold rate;
+L2: `OVERRIDE_MAX_SPEED`, `JOY_L2`, `OVERRIDE_PAGE_FRESH_S`, `override_step()`,
+`override_phase()`, `override_check()`; controller lost: `JOY_LOST_S`,
+`controller_lost_verdict()`; the page side is `js/estop.js` (banners, the page's
+L2) and `js/drive.js` (driving during L2).
 
 ---
 
