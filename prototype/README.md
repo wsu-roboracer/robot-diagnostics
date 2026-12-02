@@ -269,6 +269,18 @@ Tested on robot 6, 2026-12-02:
 | Matrix | Correct after mirroring left/right; a red dot at 0.4 m was real (chairs) |
 | Buttons SW1-SW6 | **Each works once per boot, then sticks LOW.** Board side, see below |
 
+**Multimeter tests on the buttons:**
+
+| Test | Reading on the button's header pin | Should be |
+|---|---|---|
+| Board as built | 0.9 V on each of the six button pins | 3.3 V when not pressed |
+| Resistor added between pin 15 (SW2) and pin 17 (3.3 V), not pressed | 3.3 V | 3.3 V |
+| Same resistor, SW2 pressed | 1.8 V | Close to 0 V |
+
+The added resistor was 1 kΩ.
+
+0.9 V is too low for the Orin to read as HIGH, which is why the buttons show stuck LOW. The added resistor acts as a pull-up and brings SW2's idle level back to 3.3 V, so the fault is in the board's button circuit: its own pull-up is not holding the pin up. It is not a full fix: 1.8 V when pressed may be too high for the Orin to read as LOW. That reading is about what to expect, because a 1 kΩ pull-up and the board's 1 kΩ series resistor split the 3.3 V roughly in half; a 10 kΩ pull-up, as designed, should give about 0.3 V. Only pin 15 was tested with the resistor.
+
 ### Buttons: each works once, then sticks LOW (board fault)
 
 What was measured on robot 6, 2026-12-02:
@@ -279,6 +291,9 @@ What was measured on robot 6, 2026-12-02:
 4. `Jetson.GPIO` and `gpioget` read the same thing, so it is not the Python library.
 5. The Orin's pin settings are right: input enabled on all six (`/sys/kernel/debug/pinctrl/*pinmux*/pinconf-groups`). The only setting that changes after boot is `gpio-mode` 0 -> 1 when a script first uses the pins, and the first press still works after that.
 6. Turning on the Orin's own pull-up on all six pins (pinmux registers at `0x2430000` + the offsets in Linux `pinctrl-tegra234.c`) changed nothing: the stuck pins stayed LOW. SW1 and SW6 have that pull-up on by default and stick the same way.
+
+### Multimeter info
+1. 
 
 So nothing brings a pin back up to 3.3 V after a press. Each button is meant to have a 10k pull-up to 3.3 V and a 1k + 100 nF debounce in front of the header pin; a press drains the capacitor, and the 10k is what refills it. On this board that is not happening, on all six at once, so look for what they share: the +3V3 feed to the pull-ups (pin 1 along the top edge, down the strip's right edge, then a bottom-layer bus under R5-R9; SW1's R1 is fed from pin 17), or the pull-up resistors not fitted or not soldered. **Check with a multimeter**, board powered, nothing pressed:
 
