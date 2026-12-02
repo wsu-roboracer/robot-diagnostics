@@ -292,9 +292,6 @@ What was measured on robot 6, 2026-12-02:
 5. The Orin's pin settings are right: input enabled on all six (`/sys/kernel/debug/pinctrl/*pinmux*/pinconf-groups`). The only setting that changes after boot is `gpio-mode` 0 -> 1 when a script first uses the pins, and the first press still works after that.
 6. Turning on the Orin's own pull-up on all six pins (pinmux registers at `0x2430000` + the offsets in Linux `pinctrl-tegra234.c`) changed nothing: the stuck pins stayed LOW. SW1 and SW6 have that pull-up on by default and stick the same way.
 
-### Multimeter info
-1. 
-
 So nothing brings a pin back up to 3.3 V after a press. Each button is meant to have a 10k pull-up to 3.3 V and a 1k + 100 nF debounce in front of the header pin; a press drains the capacitor, and the 10k is what refills it. On this board that is not happening, on all six at once, so look for what they share: the +3V3 feed to the pull-ups (pin 1 along the top edge, down the strip's right edge, then a bottom-layer bus under R5-R9; SW1's R1 is fed from pin 17), or the pull-up resistors not fitted or not soldered. **Check with a multimeter**, board powered, nothing pressed:
 
 - the 3.3 V end of each pull-up (R5-R9, R1): should read 3.3 V
