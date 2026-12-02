@@ -267,7 +267,27 @@ Tested on robot 6, 2026-12-02:
 | Status LEDs 0-4 | Each goes red when its cable is pulled (lidar Ethernet, camera USB, VESC USB) and green when it is back. Network also goes red with the lidar cable out, because it covers both links |
 | Status LEDs 5-9 | Light when driven; nothing assigns them yet |
 | Matrix | Correct after mirroring left/right; a red dot at 0.4 m was real (chairs) |
-| Buttons SW1-SW6 | **Not seen.** At rest five read LOW (SW4 HIGH) and presses change nothing, with both `Jetson.GPIO` and `gpioget`. The Orin's pin settings are correct (input enabled), so it is on the board side: check for 3.3 V on header pins 29 and 15 with nothing pressed |
+| Buttons SW1-SW6 | **Each works once per boot, then sticks LOW.** Board side, see below |
+
+### Buttons: each works once, then sticks LOW (board fault)
+
+What was measured on robot 6, 2026-12-02:
+
+1. Right after boot all six buttons read HIGH, as they should (active low).
+2. The first press of each button registers. **The pin never goes back HIGH after letting go**: no release is ever seen, and every later press is invisible.
+3. It stays LOW until the next reboot. In the same run, the one button not pressed (SW4) stayed HIGH, which is why earlier tests showed "five LOW, SW4 HIGH".
+4. `Jetson.GPIO` and `gpioget` read the same thing, so it is not the Python library.
+5. The Orin's pin settings are right: input enabled on all six (`/sys/kernel/debug/pinctrl/*pinmux*/pinconf-groups`). The only setting that changes after boot is `gpio-mode` 0 -> 1 when a script first uses the pins, and the first press still works after that.
+6. Turning on the Orin's own pull-up on all six pins (pinmux registers at `0x2430000` + the offsets in Linux `pinctrl-tegra234.c`) changed nothing: the stuck pins stayed LOW. SW1 and SW6 have that pull-up on by default and stick the same way.
+
+So nothing brings a pin back up to 3.3 V after a press. Each button is meant to have a 10k pull-up to 3.3 V and a 1k + 100 nF debounce in front of the header pin; a press drains the capacitor, and the 10k is what refills it. On this board that is not happening, on all six at once, so look for what they share: the +3V3 feed to the pull-ups (pin 1 along the top edge, down the strip's right edge, then a bottom-layer bus under R5-R9; SW1's R1 is fed from pin 17), or the pull-up resistors not fitted or not soldered. **Check with a multimeter**, board powered, nothing pressed:
+
+- the 3.3 V end of each pull-up (R5-R9, R1): should read 3.3 V
+- a button's header pin (29 for SW1, 15 for SW2): should read 3.3 V, drop to 0 V while pressed, and come back on release
+
+Also check SW4: no press of it was ever seen.
+
+Nothing in software can fix this. A reboot un-sticks the pins until the next press. No script binds a button to anything yet; `hat_display.py --watch` uses SW2 for the address, but nothing runs it.
 
 **Known gap:** the VESC and Camera LEDs only check that the device is plugged in. Unplugging either one kills its program (`vesc_driver_node`: `read_some: End of file`; the GStreamer camera pipeline exits), bringup does not restart it, and after replugging the LED goes green while there is no `/sensors/core` and no camera picture. Restart bringup after replugging. The fix is to judge those LEDs by data arriving, and to set `respawn` on those two processes in `bringup_launch.py`.
 
