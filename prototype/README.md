@@ -17,6 +17,13 @@ The page shows the car's health (battery, computer, subsystems, ROS nodes and to
 | `system_diagnostics.py` | ROS node that publishes OS-level health (temperatures, CPU, memory, disk, network, USB devices, gamepad, clock) to `/diagnostics`, and runs the emergency stop, the drive watchdog and the **obstacle stop** (LiDAR ahead while `/drive` drives forward) |
 | `tests/` | Checks that need no robot. Run them all with `node tests/run.mjs`: LiDAR plot geometry, beam selection maths, the system list, joystick check and connection banners (all against the page's real `js/`), and the self-tests in `camera_http.py` and `system_diagnostics.py` |
 | `tools/baseline_capture.sh` | Read-only health snapshot of a car for a session log: topic rates, `/diagnostics`, Bluetooth, thermals, load, memory, disk, network and lidar ping, VESC device, camera and clock. Run with bringup up: `bash tools/baseline_capture.sh \| tee baseline.txt` |
+| `hat_leds.py` | Drives the diagnostics HAT's 74 WS2812B LEDs over SPI (header pin 19) and reads its six user buttons. Pinout and LED index map: [diagnostic-hardware/pcb/orin_hat_diag](../diagnostic-hardware/pcb/orin_hat_diag/README.md). `python3 hat_leds.py --self-test` needs no hardware |
+| `hat_bringup.py` | First power-up checks for the HAT, one step at a time, no ROS: Orin setup (`env`), the six buttons (`buttons`), the first LED (`first`), a walk down the LED chain to find a bad joint (`walk`), colour order (`colours`) and the OLED on I2C7 (`oled`). `python3 hat_bringup.py env` |
+| `hat_display.py` | Shows the car's Wi-Fi address (e.g. 192.168.1.206) on the HAT's 0.91" OLED (I2C7, header pins 3/5), in the largest font that fits. `--show-ip` (10 s, `--seconds 0` = until stopped) or `--watch` (on SW2). `python3 hat_display.py --self-test` needs no hardware |
+| `hat_obstacle_matrix.py` | Turns `/scan` into obstacles on the HAT's 8x8 LED matrix: nearest return per 22.5 degree slice of the front 180 degrees, one row per 0.5 m, coloured red/amber/green by the same distance bands as the web radar plot. `MIRROR_COLS` flips left/right for how the board is fitted (True on robot 6). Needs a sourced ROS 2 install and `hat_leds.py`'s hardware: `python3 hat_obstacle_matrix.py` |
+| `hat_run.py` | Runs the whole HAT from one process (status LEDs, matrix, OLED) for `--minutes` (default 5) each time bringup starts, then turns it all off until the next bringup. Two LED scripts run separately overwrite each other's LEDs, so use this instead. `python3 hat_run.py --self-test` needs no hardware |
+| `hat-run.service` | systemd user service that runs `hat_run.py` on a car with the HAT. Install steps are in its comments |
+| `hat_status_leds.py` | **Skeleton.** Lights the HAT's 5 named status LEDs from `/diagnostics` - LiDAR, Camera, Network, VESC, Gamepad - green/amber/red by `DiagnosticStatus.level`. LEDs 5-9 are left free for future use. Needs a sourced ROS 2 install and `hat_leds.py`'s hardware: `python3 hat_status_leds.py` |
 | `tools/rosbridge_check.py` | Checks rosbridge from a terminal with only Python installed. Lists nodes, checks `/scan`, `/odom`, `/sensors/core` and `/diagnostics`, and prints the battery voltage: `python3 tools/rosbridge_check.py [host] [port]` |
 
 ### The scripts, in load order
@@ -203,6 +210,22 @@ There are two banners and they mean different things. A **red** one means the pa
 An **orange** banner means rosbridge is still answering but has stopped sending topic data, which is what being past the 10-client limit looks like from the starved side - every topic reads SILENT and the page otherwise looks like a dead robot. The header's `clients N / 10` turns amber at 8 and red above 10. It reads `clients -` until the count changes, because rosbridge only publishes `/client_count` on connect and disconnect: everyone already subscribed hears a new client arrive, but the new client itself subscribes after its own event and hears nothing.
 
 The count is advisory - it is there so people can watch the room fill up before anyone gets hurt. It cannot warn the client that is actually being starved, because a starved client receives no topic data at all and `/client_count` is a topic. That is what the orange banner is for, and it needs no subscription to work.
+
+## Diagnostics HAT
+
+On robot 6 the HAT runs by itself: `hat-run.service` (installed, enabled) waits for bringup, shows the status LEDs, the obstacle matrix and the Wi-Fi address for 5 minutes, then turns everything off so the OLED does not burn in. The next bringup shows it again. Any way of stopping it (Ctrl+C, kill, a dropped SSH session, `systemctl --user stop hat-run`) turns the board off. Log: `journalctl --user-unit hat-run -f`. Do not run the other `hat_*.py` scripts while the service is showing, they fight over the LEDs.
+
+Tested on robot 6, 2026-12-02:
+
+| Part | Result |
+|---|---|
+| OLED | Works; address readable at 19 px |
+| Status LEDs 0-4 | Each goes red when its cable is pulled (lidar Ethernet, camera USB, VESC USB) and green when it is back. Network also goes red with the lidar cable out, because it covers both links |
+| Status LEDs 5-9 | Light when driven; nothing assigns them yet |
+| Matrix | Correct after mirroring left/right; a red dot at 0.4 m was real (chairs) |
+| Buttons SW1-SW6 | **Not seen.** At rest five read LOW (SW4 HIGH) and presses change nothing, with both `Jetson.GPIO` and `gpioget`. The Orin's pin settings are correct (input enabled), so it is on the board side: check for 3.3 V on header pins 29 and 15 with nothing pressed |
+
+**Known gap:** the VESC and Camera LEDs only check that the device is plugged in. Unplugging either one kills its program (`vesc_driver_node`: `read_some: End of file`; the GStreamer camera pipeline exits), bringup does not restart it, and after replugging the LED goes green while there is no `/sensors/core` and no camera picture. Restart bringup after replugging. The fix is to judge those LEDs by data arriving, and to set `respawn` on those two processes in `bringup_launch.py`.
 
 ## Troubleshooting
 

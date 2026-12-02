@@ -106,6 +106,7 @@ Why each piece is built this way, and which file to change for each check, is in
 |---|---|
 | [Overview guide](docs/guides/overview-tab.md) | Read the first page: every card, colour and threshold |
 | [Drive guide](docs/guides/drive-tab.md) | Drive a car from the dashboard safely |
+| [LiDAR guide](docs/guides/lidar-tab.md) | Check the LiDAR: its health, settings, live readings and driver reports |
 | [Advanced guide](docs/guides/advanced-tab.md) | Find out why something is wrong |
 | [Controller guide](docs/guides/controller-tab.md) | See live what the car hears from the PS4 controller |
 | [System overview](docs/system-overview.md) | Understand how it works, run it, and change any check |
