@@ -213,7 +213,51 @@ The count is advisory - it is there so people can watch the room fill up before 
 
 ## Diagnostics HAT
 
-On robot 6 the HAT runs by itself: `hat-run.service` (installed, enabled) waits for bringup, shows the status LEDs, the obstacle matrix and the Wi-Fi address for 5 minutes, then turns everything off so the OLED does not burn in. The next bringup shows it again. Any way of stopping it (Ctrl+C, kill, a dropped SSH session, `systemctl --user stop hat-run`) turns the board off. Log: `journalctl --user-unit hat-run -f`. Do not run the other `hat_*.py` scripts while the service is showing, they fight over the LEDs.
+### The `hat-run` service on robot 6
+
+Robot 6 runs the HAT by itself through a systemd **user** service called `hat-run`. It is installed and enabled, so it starts at boot (the `f1-wsu-6` user has linger on, so nobody has to log in) and no sudo is needed for any of the commands below.
+
+What it does, in order:
+
+1. Starts at boot and waits. Nothing on the board lights up.
+2. When bringup starts (it watches for `urg_node` in the ROS graph), it shows the status LEDs, the obstacle matrix and the Wi-Fi address on the OLED for **5 minutes**.
+3. Turns everything off, so the OLED does not burn in, and stays off for the rest of that bringup.
+4. When bringup stops and starts again, it shows everything for another 5 minutes. If bringup stops before the 5 minutes are up, the board goes off right away.
+
+It does not start or stop bringup, and bringup does not know it exists. Run bringup the usual way.
+
+Where things are on robot 6:
+
+| What | Where |
+|---|---|
+| The script it runs | `~/diag/hat_run.py` (plus `hat_leds.py`, `hat_status_leds.py`, `hat_obstacle_matrix.py`, `hat_display.py` next to it) |
+| The installed service file | `~/.config/systemd/user/hat-run.service`, a **copy** of `~/diag/hat-run.service` |
+| ROS setup it uses | `/opt/ros/humble` and `~/f1tenth_ws/install`, `ROS_DOMAIN_ID` = 200 + the robot number from the login name (206) |
+
+Commands (run on robot 6 as `f1-wsu-6`):
+
+| To | Run |
+|---|---|
+| See if it is running and what it is doing | `systemctl --user status hat-run` |
+| Watch its log (`showing`, `wait for bringup`, ...) | `journalctl --user-unit hat-run -f` |
+| **Turn the board off for a while** (testing buttons, running another `hat_*.py` script) | `systemctl --user stop hat-run` |
+| **Turn it back on** afterwards | `systemctl --user start hat-run` |
+| Pick up a change to `hat_run.py` or the other `hat_*.py` files | `systemctl --user restart hat-run` |
+| Pick up a change to `hat-run.service` | `cp ~/diag/hat-run.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user restart hat-run` |
+| Change the 5 minutes | edit `--minutes 5` in `~/.config/systemd/user/hat-run.service`, then `systemctl --user daemon-reload && systemctl --user restart hat-run` |
+| Turn it off for good (also after reboots) | `systemctl --user disable --now hat-run` |
+| Turn it back on for good | `systemctl --user enable --now hat-run` |
+| Remove it | `systemctl --user disable --now hat-run && rm ~/.config/systemd/user/hat-run.service && systemctl --user daemon-reload` |
+
+`stop` lasts until the next `start` or reboot; `disable` keeps it off across reboots. Install the service file by copying it, not with `systemctl --user link`, because `disable` deletes a linked unit file.
+
+**Only one thing can drive the LEDs at a time.** Every LED script sends all 74 colours at once from its own copy, so two of them overwrite each other (flicker, lights dropping out). Stop the service before running `hat_leds.py`, `hat_status_leds.py`, `hat_obstacle_matrix.py`, `hat_bringup.py` or `hat_display.py` by hand, and start it again afterwards. The buttons are read the same way, so stop it before button tests too.
+
+Any way of stopping it (`systemctl --user stop`, Ctrl+C, kill, a dropped SSH session) turns the LEDs and the OLED off. If something else left the LEDs lit, `python3 ~/diag/hat_leds.py --off` clears them.
+
+Installing it on another car with a HAT: copy `prototype/` to `~/diag`, then the steps in the comments at the top of `hat-run.service`. Set `MIRROR_COLS` in `hat_obstacle_matrix.py` to match how that board is fitted.
+
+### Test results
 
 Tested on robot 6, 2026-12-02:
 
