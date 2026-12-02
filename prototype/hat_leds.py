@@ -151,6 +151,33 @@ def button_pressed(n=1):
     return GPIO.input(pin) == GPIO.LOW
 
 
+class PressDetector:
+    """Turns repeated button readings into one True per press.
+
+    Feed it `pressed` at a steady rate. A press counts once it has been seen
+    `samples` times in a row, and not again until the button has been released
+    that long. A button already held (or stuck low) at the first reading does
+    not count as a press.
+    """
+
+    def __init__(self, samples=3):
+        self.samples = samples
+        self.state = None                # debounced level; unknown until first reading
+        self.count = 0
+
+    def update(self, pressed):
+        if self.state is None:
+            self.state = pressed
+        if pressed == self.state:
+            self.count = 0
+            return False
+        self.count += 1
+        if self.count < self.samples:
+            return False
+        self.state, self.count = pressed, 0
+        return pressed
+
+
 def demo():
     leds = HatLeds()
     try:
@@ -207,6 +234,13 @@ def self_test():
     dim = [(10, 0, 0)] * N_LEDS
     assert limit_current(dim) == dim, "colours already inside the budget must not change"
     print("current limit self-test passed")
+
+    d = PressDetector(samples=2)
+    readings = [0, 1, 0, 1, 1, 1, 1, 0, 0, 1, 1]    # a glitch, a held press, a second press
+    assert [i for i, r in enumerate(readings) if d.update(bool(r))] == [4, 10]
+    stuck = PressDetector(samples=2)
+    assert not any(stuck.update(True) for _ in range(10)), "stuck low at start is not a press"
+    print("button press self-test passed")
 
 
 def main():

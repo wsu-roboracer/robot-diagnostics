@@ -16,7 +16,10 @@ the HAT sits on top of the Orin facing forward, so a rear slice would need a
 "which way is the board actually facing" decision this skeleton doesn't make.
 Revisit once the HAT's mounting orientation on the chassis is fixed.
 
-Needs a sourced ROS 2 install and hat_leds.py's hardware (SPI) to run:
+SW2 (leftmost button in the row above the status LEDs, header pin 15) turns the
+matrix off and on. It starts on.
+
+Needs a sourced ROS 2 install and hat_leds.py's hardware (SPI, GPIO) to run:
 
     python3 hat_obstacle_matrix.py                # subscribes to /scan
 """
@@ -25,7 +28,7 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import LaserScan
 
-from hat_leds import HatLeds, MATRIX_COLS, MATRIX_ROWS, OFF
+from hat_leds import BUTTON_PINS, HatLeds, MATRIX_COLS, MATRIX_ROWS, OFF, PressDetector
 
 LIDAR_NEAR = 0.5             # m - red, matches prototype/js/metrics.js
 LIDAR_CLOSE = 1.0            # m - amber
@@ -34,6 +37,9 @@ MIRROR_COLS = True           # as fitted on robot 6, col 0 is on the car's RIGHT
 
 FOV_RAD = 3.141592653589793  # 180 degrees, front hemisphere only - see module docstring
 COL_RED, COL_AMBER, COL_GREEN = (255, 0, 0), (255, 160, 0), (0, 255, 0)
+
+TOGGLE_BUTTON = 2            # SW2, header pin 15
+BUTTON_POLL_S = 0.02
 
 RANGE_SENTINEL_M = 60.0      # this Hokuyo reports ~65.5 m for "no return", well past range_max
 
@@ -97,10 +103,29 @@ def show_grid(leds, grid):
 class ObstacleMatrixNode(Node):
     def __init__(self, leds=None):
         super().__init__("hat_obstacle_matrix")
+        import Jetson.GPIO as GPIO
+        self.gpio = GPIO
+        self.pin = BUTTON_PINS[TOGGLE_BUTTON]
+        GPIO.setmode(GPIO.BOARD)
+        GPIO.setup(self.pin, GPIO.IN)        # pulled up on the HAT, pressed = low
         self.leds = leds or HatLeds()     # pass hat_run.py's shared HatLeds, or own one
+        self.enabled = True
+        self.press = PressDetector()
         self.create_subscription(LaserScan, "/scan", self.on_scan, 10)
+        self.create_timer(BUTTON_POLL_S, self.poll_button)
+        self.get_logger().info(f"matrix ON; press SW{TOGGLE_BUTTON} to turn it off")
+
+    def poll_button(self):
+        if not self.press.update(self.gpio.input(self.pin) == self.gpio.LOW):
+            return
+        self.enabled = not self.enabled
+        self.get_logger().info(f"matrix {'ON' if self.enabled else 'OFF'}")
+        if not self.enabled:                 # on again: the next scan redraws it
+            show_grid(self.leds, [[OFF] * MATRIX_COLS for _ in range(MATRIX_ROWS)])
 
     def on_scan(self, msg):
+        if not self.enabled:
+            return
         grid = scan_to_grid(msg.ranges, msg.angle_min, msg.angle_increment,
                              msg.range_min, msg.range_max)
         show_grid(self.leds, grid)
@@ -111,9 +136,12 @@ def main():
     node = ObstacleMatrixNode()
     try:
         rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass                                # Ctrl+C is the normal way to stop
     finally:
         node.leds.close()
-        rclpy.shutdown()
+        node.gpio.cleanup(node.pin)
+        rclpy.try_shutdown()                # Ctrl+C has usually shut ROS down already
 
 
 if __name__ == "__main__":
