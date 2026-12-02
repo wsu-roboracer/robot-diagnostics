@@ -213,7 +213,51 @@ The count is advisory - it is there so people can watch the room fill up before 
 
 ## Diagnostics HAT
 
-On robot 6 the HAT runs by itself: `hat-run.service` (installed, enabled) waits for bringup, shows the status LEDs, the obstacle matrix and the Wi-Fi address for 5 minutes, then turns everything off so the OLED does not burn in. The next bringup shows it again. Any way of stopping it (Ctrl+C, kill, a dropped SSH session, `systemctl --user stop hat-run`) turns the board off. Log: `journalctl --user-unit hat-run -f`. Do not run the other `hat_*.py` scripts while the service is showing, they fight over the LEDs.
+### The `hat-run` service on robot 6
+
+Robot 6 runs the HAT by itself through a systemd **user** service called `hat-run`. It is installed and enabled, so it starts at boot (the `f1-wsu-6` user has linger on, so nobody has to log in) and no sudo is needed for any of the commands below.
+
+What it does, in order:
+
+1. Starts at boot and waits. Nothing on the board lights up.
+2. When bringup starts (it watches for `urg_node` in the ROS graph), it shows the status LEDs, the obstacle matrix and the Wi-Fi address on the OLED for **5 minutes**.
+3. Turns everything off, so the OLED does not burn in, and stays off for the rest of that bringup.
+4. When bringup stops and starts again, it shows everything for another 5 minutes. If bringup stops before the 5 minutes are up, the board goes off right away.
+
+It does not start or stop bringup, and bringup does not know it exists. Run bringup the usual way.
+
+Where things are on robot 6:
+
+| What | Where |
+|---|---|
+| The script it runs | `~/diag/hat_run.py` (plus `hat_leds.py`, `hat_status_leds.py`, `hat_obstacle_matrix.py`, `hat_display.py` next to it) |
+| The installed service file | `~/.config/systemd/user/hat-run.service`, a **copy** of `~/diag/hat-run.service` |
+| ROS setup it uses | `/opt/ros/humble` and `~/f1tenth_ws/install`, `ROS_DOMAIN_ID` = 200 + the robot number from the login name (206) |
+
+Commands (run on robot 6 as `f1-wsu-6`):
+
+| To | Run |
+|---|---|
+| See if it is running and what it is doing | `systemctl --user status hat-run` |
+| Watch its log (`showing`, `wait for bringup`, ...) | `journalctl --user-unit hat-run -f` |
+| **Turn the board off for a while** (testing buttons, running another `hat_*.py` script) | `systemctl --user stop hat-run` |
+| **Turn it back on** afterwards | `systemctl --user start hat-run` |
+| Pick up a change to `hat_run.py` or the other `hat_*.py` files | `systemctl --user restart hat-run` |
+| Pick up a change to `hat-run.service` | `cp ~/diag/hat-run.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user restart hat-run` |
+| Change the 5 minutes | edit `--minutes 5` in `~/.config/systemd/user/hat-run.service`, then `systemctl --user daemon-reload && systemctl --user restart hat-run` |
+| Turn it off for good (also after reboots) | `systemctl --user disable --now hat-run` |
+| Turn it back on for good | `systemctl --user enable --now hat-run` |
+| Remove it | `systemctl --user disable --now hat-run && rm ~/.config/systemd/user/hat-run.service && systemctl --user daemon-reload` |
+
+`stop` lasts until the next `start` or reboot; `disable` keeps it off across reboots. Install the service file by copying it, not with `systemctl --user link`, because `disable` deletes a linked unit file.
+
+**Only one thing can drive the LEDs at a time.** Every LED script sends all 74 colours at once from its own copy, so two of them overwrite each other (flicker, lights dropping out). Stop the service before running `hat_leds.py`, `hat_status_leds.py`, `hat_obstacle_matrix.py`, `hat_bringup.py` or `hat_display.py` by hand, and start it again afterwards. The buttons are read the same way, so stop it before button tests too.
+
+Any way of stopping it (`systemctl --user stop`, Ctrl+C, kill, a dropped SSH session) turns the LEDs and the OLED off. If something else left the LEDs lit, `python3 ~/diag/hat_leds.py --off` clears them.
+
+Installing it on another car with a HAT: copy `prototype/` to `~/diag`, then the steps in the comments at the top of `hat-run.service`. Set `MIRROR_COLS` in `hat_obstacle_matrix.py` to match how that board is fitted.
+
+### Test results
 
 Tested on robot 6, 2026-12-02:
 
@@ -223,7 +267,27 @@ Tested on robot 6, 2026-12-02:
 | Status LEDs 0-4 | Each goes red when its cable is pulled (lidar Ethernet, camera USB, VESC USB) and green when it is back. Network also goes red with the lidar cable out, because it covers both links |
 | Status LEDs 5-9 | Light when driven; nothing assigns them yet |
 | Matrix | Correct after mirroring left/right; a red dot at 0.4 m was real (chairs) |
-| Buttons SW1-SW6 | **Not seen.** At rest five read LOW (SW4 HIGH) and presses change nothing, with both `Jetson.GPIO` and `gpioget`. The Orin's pin settings are correct (input enabled), so it is on the board side: check for 3.3 V on header pins 29 and 15 with nothing pressed |
+| Buttons SW1-SW6 | **Each works once per boot, then sticks LOW.** Board side, see below |
+
+### Buttons: each works once, then sticks LOW (board fault)
+
+What was measured on robot 6, 2026-12-02:
+
+1. Right after boot all six buttons read HIGH, as they should (active low).
+2. The first press of each button registers. **The pin never goes back HIGH after letting go**: no release is ever seen, and every later press is invisible.
+3. It stays LOW until the next reboot. In the same run, the one button not pressed (SW4) stayed HIGH, which is why earlier tests showed "five LOW, SW4 HIGH".
+4. `Jetson.GPIO` and `gpioget` read the same thing, so it is not the Python library.
+5. The Orin's pin settings are right: input enabled on all six (`/sys/kernel/debug/pinctrl/*pinmux*/pinconf-groups`). The only setting that changes after boot is `gpio-mode` 0 -> 1 when a script first uses the pins, and the first press still works after that.
+6. Turning on the Orin's own pull-up on all six pins (pinmux registers at `0x2430000` + the offsets in Linux `pinctrl-tegra234.c`) changed nothing: the stuck pins stayed LOW. SW1 and SW6 have that pull-up on by default and stick the same way.
+
+So nothing brings a pin back up to 3.3 V after a press. Each button is meant to have a 10k pull-up to 3.3 V and a 1k + 100 nF debounce in front of the header pin; a press drains the capacitor, and the 10k is what refills it. On this board that is not happening, on all six at once, so look for what they share: the +3V3 feed to the pull-ups (pin 1 along the top edge, down the strip's right edge, then a bottom-layer bus under R5-R9; SW1's R1 is fed from pin 17), or the pull-up resistors not fitted or not soldered. **Check with a multimeter**, board powered, nothing pressed:
+
+- the 3.3 V end of each pull-up (R5-R9, R1): should read 3.3 V
+- a button's header pin (29 for SW1, 15 for SW2): should read 3.3 V, drop to 0 V while pressed, and come back on release
+
+Also check SW4: no press of it was ever seen.
+
+Nothing in software can fix this. A reboot un-sticks the pins until the next press. No script binds a button to anything yet; `hat_display.py --watch` uses SW2 for the address, but nothing runs it.
 
 **Known gap:** the VESC and Camera LEDs only check that the device is plugged in. Unplugging either one kills its program (`vesc_driver_node`: `read_some: End of file`; the GStreamer camera pipeline exits), bringup does not restart it, and after replugging the LED goes green while there is no `/sensors/core` and no camera picture. Restart bringup after replugging. The fix is to judge those LEDs by data arriving, and to set `respawn` on those two processes in `bringup_launch.py`.
 
